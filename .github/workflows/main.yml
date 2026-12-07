@@ -1,0 +1,56 @@
+# Claude OS · ISO in der Cloud bauen (GitHub Actions, kostenlos in öffentlichen Repos)
+name: Claude OS ISO bauen
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "claude-os-build-kit.zip"
+      - ".github/workflows/**"
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Repo holen
+        uses: actions/checkout@v4
+
+      - name: Platz schaffen
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
+
+      - name: Build-Kit entpacken
+        run: |
+          unzip -q claude-os-build-kit.zip -d "$HOME/kit"
+          cat > "$HOME/kit/claude-os/config.local.env" <<'CFG'
+          MIRROR="http://azure.archive.ubuntu.com/ubuntu/"
+          CFG
+
+      - name: ISO bauen (ca. 30–50 Minuten)
+        working-directory: /home/runner/kit/claude-os
+        run: sudo ./build.sh
+
+      - name: ISO hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClaudeOS-26.04-amd64
+          path: |
+            /home/runner/kit/claude-os/out/*.iso
+            /home/runner/kit/claude-os/out/*.sha256
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Build-Log hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: /home/runner/kit/claude-os/out/*.log
+          retention-days: 7
+          if-no-files-found: ignore
